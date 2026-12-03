@@ -10,11 +10,6 @@ linters:
     - revive
     - bodyclose
     - nilerr
-  exclusions:
-    # The bundled C library under libdeflate/ contains no Go code, but exclude
-    # it explicitly so nothing here ever tries to lint it.
-    paths:
-      - libdeflate
 
 formatters:
   enable:
