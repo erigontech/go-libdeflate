@@ -1,0 +1,135 @@
+package libdeflate
+
+import (
+	"bytes"
+	"compress/flate"
+	"compress/gzip"
+	"compress/zlib"
+	"io"
+	"testing"
+)
+
+// Compressing empty input must yield a valid, decodable stream — not zero
+// bytes. Previously the compress methods short-circuited empty input to
+// (0, nil), so GzipCompress(nil) returned an empty slice that a standard gzip
+// decoder rejects as truncated. We decode with the stdlib here specifically to
+// prove the output is a conformant stream, not just something this library can
+// read back.
+func TestEmptyGzipIsValidStandardStream(t *testing.T) {
+	compressed, err := GzipCompress(nil, DefaultCompression)
+	if err != nil {
+		t.Fatalf("compress: %v", err)
+	}
+	if len(compressed) == 0 {
+		t.Fatal("empty input compressed to zero bytes; not a valid gzip stream")
+	}
+	r, err := gzip.NewReader(bytes.NewReader(compressed))
+	if err != nil {
+		t.Fatalf("stdlib gzip.NewReader rejected our output: %v", err)
+	}
+	got, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("stdlib gzip read: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("decoded %d bytes, want 0", len(got))
+	}
+}
+
+func TestEmptyZlibIsValidStandardStream(t *testing.T) {
+	compressed, err := ZlibCompress(nil, DefaultCompression)
+	if err != nil {
+		t.Fatalf("compress: %v", err)
+	}
+	if len(compressed) == 0 {
+		t.Fatal("empty input compressed to zero bytes; not a valid zlib stream")
+	}
+	r, err := zlib.NewReader(bytes.NewReader(compressed))
+	if err != nil {
+		t.Fatalf("stdlib zlib.NewReader rejected our output: %v", err)
+	}
+	got, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("stdlib zlib read: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("decoded %d bytes, want 0", len(got))
+	}
+}
+
+func TestEmptyDeflateIsValidStandardStream(t *testing.T) {
+	c, err := NewCompressor(DefaultCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	dst := make([]byte, c.DeflateCompressBound(0))
+	n, err := c.CompressDeflate(dst, nil)
+	if err != nil {
+		t.Fatalf("compress: %v", err)
+	}
+	if n == 0 {
+		t.Fatal("empty input compressed to zero bytes; not a valid DEFLATE stream")
+	}
+	r := flate.NewReader(bytes.NewReader(dst[:n]))
+	got, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("stdlib flate read rejected our output: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("decoded %d bytes, want 0", len(got))
+	}
+}
+
+// An empty dst is too small for any output except the empty stream's.
+func TestZeroLengthDst(t *testing.T) {
+	c, err := NewCompressor(DefaultCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	d, err := NewDecompressor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	for _, tc := range []struct {
+		name       string
+		bound      func(int) int
+		compress   func(dst, src []byte) (int, error)
+		decompress func(dst, src []byte) (int, error)
+		helper     func(src []byte, maxOutLen int) ([]byte, error)
+	}{
+		{"gzip", c.GzipCompressBound, c.CompressGzip, d.DecompressGzip, GzipDecompress},
+		{"zlib", c.ZlibCompressBound, c.CompressZlib, d.DecompressZlib, ZlibDecompress},
+		{"deflate", c.DeflateCompressBound, c.CompressDeflate, d.DecompressDeflate, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, src := range [][]byte{nil, testData} {
+				if _, err := tc.compress(nil, src); err == nil {
+					t.Errorf("compress %d bytes: expected error, got nil", len(src))
+				}
+				compressed := make([]byte, tc.bound(len(src)))
+				n, err := tc.compress(compressed, src)
+				if err != nil {
+					t.Fatal(err)
+				}
+				compressed = compressed[:n]
+
+				n, err = tc.decompress(nil, compressed)
+				if wantErr := len(src) > 0; n != 0 || (err != nil) != wantErr {
+					t.Errorf("decompress to %d bytes: got (%d, %v), want error: %v", len(src), n, err, wantErr)
+				}
+				if tc.helper == nil {
+					continue
+				}
+				out, err := tc.helper(compressed, 0)
+				if wantErr := len(src) > 0; len(out) != 0 || (err != nil) != wantErr {
+					t.Errorf("helper to %d bytes: got (%d, %v), want error: %v", len(src), len(out), err, wantErr)
+				}
+			}
+		})
+	}
+}
