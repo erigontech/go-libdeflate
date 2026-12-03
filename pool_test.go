@@ -2,15 +2,73 @@ package libdeflate
 
 import (
 	"bytes"
+	"runtime"
 	"sync"
 	"testing"
 )
 
-func TestPoolCapacityOverride(t *testing.T) {
-	defer func() { PoolCapacity = 0 }()
-	PoolCapacity = 3
-	if got := poolCapacity(); got != 3 {
-		t.Fatalf("poolCapacity() = %d, want 3", got)
+func setPoolCapacity(t *testing.T, n int) {
+	PoolCapacity, poolsOnce = n, sync.Once{}
+	t.Cleanup(func() { PoolCapacity, poolsOnce = 0, sync.Once{} })
+}
+
+func TestPoolFreesSurplusContexts(t *testing.T) {
+	setPoolCapacity(t, 1)
+
+	var cs [3]*Compressor
+	var ds [3]*Decompressor
+	for i := range cs {
+		var err error
+		if cs[i], err = getCompressor(DefaultCompression); err != nil {
+			t.Fatal(err)
+		}
+		if ds[i], err = getDecompressor(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range cs {
+		putCompressor(DefaultCompression, cs[i])
+		putDecompressor(ds[i])
+	}
+
+	if n, m := len(compressorPools[DefaultCompression]), len(decompressorPool); n != 1 || m != 1 {
+		t.Fatalf("pools keep %d compressors and %d decompressors, want 1 and 1", n, m)
+	}
+	for i := range cs {
+		if pooled := i == 0; (cs[i].c != nil) != pooled || (ds[i].d != nil) != pooled {
+			t.Errorf("context %d: want it open: %v", i, pooled)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		compressed, err := GzipCompress(testData, DefaultCompression)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := GzipDecompress(compressed, len(testData))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(out, testData) {
+			t.Fatal("round-trip mismatch")
+		}
+	}
+}
+
+func TestPoolAutoCapacity(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(0))
+	for _, tc := range []struct{ procs, capacity int }{{1, 4}, {8, 16}, {64, 32}} {
+		runtime.GOMAXPROCS(tc.procs)
+		setPoolCapacity(t, 0)
+		poolsOnce.Do(initPools)
+		if got := cap(decompressorPool); got != tc.capacity {
+			t.Errorf("GOMAXPROCS=%d: decompressor pool capacity %d, want %d", tc.procs, got, tc.capacity)
+		}
+		if got := cap(compressorPools[9]); got != tc.capacity {
+			t.Errorf("GOMAXPROCS=%d: level 9 pool capacity %d, want %d", tc.procs, got, tc.capacity)
+		}
+		if got := cap(compressorPools[10]); got != 4 {
+			t.Errorf("GOMAXPROCS=%d: level 10 pool capacity %d, want 4", tc.procs, got)
+		}
 	}
 }
 
