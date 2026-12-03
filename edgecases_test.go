@@ -82,10 +82,8 @@ func TestEmptyDeflateIsValidStandardStream(t *testing.T) {
 	}
 }
 
-// A zero-length destination buffer must return an error, never panic with a
-// slice out-of-range from &dst[0]. This covers both the low-level methods and
-// the convenience decompress helper (called with maxOutLen == 0).
-func TestZeroLengthDstReturnsErrorNotPanic(t *testing.T) {
+// An empty dst is too small for any output except the empty stream's.
+func TestZeroLengthDst(t *testing.T) {
 	c, err := NewCompressor(DefaultCompression)
 	if err != nil {
 		t.Fatal(err)
@@ -97,24 +95,41 @@ func TestZeroLengthDstReturnsErrorNotPanic(t *testing.T) {
 	}
 	defer d.Close()
 
-	if _, err := c.CompressGzip(nil, testData); err == nil {
-		t.Error("CompressGzip with empty dst: expected error, got nil")
-	}
-	if _, err := c.CompressZlib(nil, testData); err == nil {
-		t.Error("CompressZlib with empty dst: expected error, got nil")
-	}
-	if _, err := c.CompressDeflate(nil, testData); err == nil {
-		t.Error("CompressDeflate with empty dst: expected error, got nil")
-	}
+	for _, tc := range []struct {
+		name       string
+		bound      func(int) int
+		compress   func(dst, src []byte) (int, error)
+		decompress func(dst, src []byte) (int, error)
+		helper     func(src []byte, maxOutLen int) ([]byte, error)
+	}{
+		{"gzip", c.GzipCompressBound, c.CompressGzip, d.DecompressGzip, GzipDecompress},
+		{"zlib", c.ZlibCompressBound, c.CompressZlib, d.DecompressZlib, ZlibDecompress},
+		{"deflate", c.DeflateCompressBound, c.CompressDeflate, d.DecompressDeflate, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, src := range [][]byte{nil, testData} {
+				if _, err := tc.compress(nil, src); err == nil {
+					t.Errorf("compress %d bytes: expected error, got nil", len(src))
+				}
+				compressed := make([]byte, tc.bound(len(src)))
+				n, err := tc.compress(compressed, src)
+				if err != nil {
+					t.Fatal(err)
+				}
+				compressed = compressed[:n]
 
-	compressed, err := GzipCompress(testData, DefaultCompression)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.DecompressGzip(nil, compressed); err == nil {
-		t.Error("DecompressGzip with empty dst: expected error, got nil")
-	}
-	if _, err := GzipDecompress(compressed, 0); err == nil {
-		t.Error("GzipDecompress with maxOutLen 0: expected error, got nil")
+				n, err = tc.decompress(nil, compressed)
+				if wantErr := len(src) > 0; n != 0 || (err != nil) != wantErr {
+					t.Errorf("decompress to %d bytes: got (%d, %v), want error: %v", len(src), n, err, wantErr)
+				}
+				if tc.helper == nil {
+					continue
+				}
+				out, err := tc.helper(compressed, 0)
+				if wantErr := len(src) > 0; len(out) != 0 || (err != nil) != wantErr {
+					t.Errorf("helper to %d bytes: got (%d, %v), want error: %v", len(src), len(out), err, wantErr)
+				}
+			}
+		})
 	}
 }

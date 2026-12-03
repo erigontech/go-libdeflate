@@ -74,13 +74,13 @@ func (d *Decompressor) Close() {
 	}
 }
 
-// bytePtr returns a pointer to the first byte of b, or nil if b is empty.
-// Taking &b[0] on a zero-length slice panics with an out-of-range error, so it
-// cannot be used for the src of an empty input. libdeflate accepts a NULL data
-// pointer when the corresponding length is 0.
+var emptyBuf [1]byte
+
+// bytePtr returns a pointer to the first byte of b. For an empty b the pointer is
+// still valid, because C does not allow memcpy with NULL even for zero bytes.
 func bytePtr(b []byte) unsafe.Pointer {
 	if len(b) == 0 {
-		return nil
+		return unsafe.Pointer(&emptyBuf[0])
 	}
 	return unsafe.Pointer(&b[0])
 }
@@ -120,14 +120,11 @@ func (d *Decompressor) DecompressDeflate(dst []byte, src []byte) (int, error) {
 	if len(src) == 0 {
 		return 0, nil
 	}
-	if len(dst) == 0 {
-		return 0, errors.New("libdeflate: deflate decompress failed: output buffer too small")
-	}
 	var actualOut C.size_t
 	result := C.libdeflate_deflate_decompress(
 		d.d,
 		unsafe.Pointer(&src[0]), C.size_t(len(src)),
-		unsafe.Pointer(&dst[0]), C.size_t(len(dst)),
+		bytePtr(dst), C.size_t(len(dst)),
 		&actualOut,
 	)
 	if result != C.LIBDEFLATE_SUCCESS {
@@ -168,14 +165,11 @@ func (d *Decompressor) DecompressGzip(dst []byte, src []byte) (int, error) {
 	if len(src) == 0 {
 		return 0, nil
 	}
-	if len(dst) == 0 {
-		return 0, errors.New("libdeflate: gzip decompress failed: output buffer too small")
-	}
 	var actualOut C.size_t
 	result := C.libdeflate_gzip_decompress(
 		d.d,
 		unsafe.Pointer(&src[0]), C.size_t(len(src)),
-		unsafe.Pointer(&dst[0]), C.size_t(len(dst)),
+		bytePtr(dst), C.size_t(len(dst)),
 		&actualOut,
 	)
 	if result != C.LIBDEFLATE_SUCCESS {
@@ -216,14 +210,11 @@ func (d *Decompressor) DecompressZlib(dst []byte, src []byte) (int, error) {
 	if len(src) == 0 {
 		return 0, nil
 	}
-	if len(dst) == 0 {
-		return 0, errors.New("libdeflate: zlib decompress failed: output buffer too small")
-	}
 	var actualOut C.size_t
 	result := C.libdeflate_zlib_decompress(
 		d.d,
 		unsafe.Pointer(&src[0]), C.size_t(len(src)),
-		unsafe.Pointer(&dst[0]), C.size_t(len(dst)),
+		bytePtr(dst), C.size_t(len(dst)),
 		&actualOut,
 	)
 	if result != C.LIBDEFLATE_SUCCESS {
