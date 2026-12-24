@@ -15,17 +15,22 @@ package libdeflate
 typedef struct {
 	enum libdeflate_result result;
 	size_t in, out;
-} gzip_member;
+} decompress_result;
 
-static inline gzip_member
-gzip_decompress_member(struct libdeflate_decompressor *d,
-		       const void *in, size_t in_len, void *out, size_t out_len)
-{
-	gzip_member m = { 0 };
-
-	m.result = libdeflate_gzip_decompress_ex(d, in, in_len, out, out_len, &m.in, &m.out);
-	return m;
+#define DECOMPRESS_HELPER(format) \
+static inline decompress_result \
+decompress_##format(struct libdeflate_decompressor *d, \
+		    const void *in, size_t in_len, void *out, size_t out_len) \
+{ \
+	decompress_result r = { 0 }; \
+\
+	r.result = libdeflate_##format##_decompress_ex(d, in, in_len, out, out_len, &r.in, &r.out); \
+	return r; \
 }
+
+DECOMPRESS_HELPER(gzip)
+DECOMPRESS_HELPER(zlib)
+DECOMPRESS_HELPER(deflate)
 */
 import "C"
 
@@ -130,20 +135,18 @@ func (c *Compressor) DeflateCompressBound(srcLen int) int {
 // DecompressDeflate decompresses a raw DEFLATE stream.
 // Returns actual bytes written.
 func (d *Decompressor) DecompressDeflate(dst []byte, src []byte) (int, error) {
-	var actualIn, actualOut C.size_t
-	result := C.libdeflate_deflate_decompress_ex(
+	r := C.decompress_deflate(
 		d.d,
 		unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
 		unsafe.Pointer(&nonEmpty(dst)[0]), C.size_t(len(dst)),
-		&actualIn, &actualOut,
 	)
-	if result != C.LIBDEFLATE_SUCCESS {
-		return 0, fmt.Errorf("libdeflate: deflate decompress failed: %d", int(result))
+	if r.result != C.LIBDEFLATE_SUCCESS {
+		return 0, fmt.Errorf("libdeflate: deflate decompress failed: %d", int(r.result))
 	}
-	if int(actualIn) != len(src) {
+	if int(r.in) != len(src) {
 		return 0, errors.New("libdeflate: deflate decompress failed: trailing bytes after the stream")
 	}
-	return int(actualOut), nil
+	return int(r.out), nil
 }
 
 // --- Gzip ---
@@ -178,7 +181,7 @@ func (d *Decompressor) DecompressGzip(dst []byte, src []byte) (int, error) {
 	written := 0
 	for {
 		out := dst[written:]
-		member := C.gzip_decompress_member(
+		member := C.decompress_gzip(
 			d.d,
 			unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
 			unsafe.Pointer(&nonEmpty(out)[0]), C.size_t(len(out)),
@@ -226,20 +229,18 @@ func (c *Compressor) ZlibCompressBound(srcLen int) int {
 // DecompressZlib decompresses a zlib stream.
 // Returns actual bytes written.
 func (d *Decompressor) DecompressZlib(dst []byte, src []byte) (int, error) {
-	var actualIn, actualOut C.size_t
-	result := C.libdeflate_zlib_decompress_ex(
+	r := C.decompress_zlib(
 		d.d,
 		unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
 		unsafe.Pointer(&nonEmpty(dst)[0]), C.size_t(len(dst)),
-		&actualIn, &actualOut,
 	)
-	if result != C.LIBDEFLATE_SUCCESS {
-		return 0, fmt.Errorf("libdeflate: zlib decompress failed: %d", int(result))
+	if r.result != C.LIBDEFLATE_SUCCESS {
+		return 0, fmt.Errorf("libdeflate: zlib decompress failed: %d", int(r.result))
 	}
-	if int(actualIn) != len(src) {
+	if int(r.in) != len(src) {
 		return 0, errors.New("libdeflate: zlib decompress failed: trailing bytes after the stream")
 	}
-	return int(actualOut), nil
+	return int(r.out), nil
 }
 
 // --- Convenience helpers ---
