@@ -30,6 +30,7 @@ gzip_decompress_member(struct libdeflate_decompressor *d,
 import "C"
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"unsafe"
@@ -179,6 +180,9 @@ func (d *Decompressor) DecompressGzip(dst []byte, src []byte) (int, error) {
 			unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
 			unsafe.Pointer(&nonEmpty(out)[0]), C.size_t(len(out)),
 		)
+		if member.result == C.LIBDEFLATE_INSUFFICIENT_SPACE {
+			return 0, errGzipSpace
+		}
 		if member.result != C.LIBDEFLATE_SUCCESS {
 			return 0, fmt.Errorf("libdeflate: gzip decompress failed: %d", int(member.result))
 		}
@@ -234,6 +238,23 @@ func (d *Decompressor) DecompressZlib(dst []byte, src []byte) (int, error) {
 
 // --- Convenience helpers ---
 
+const (
+	gzipMinSize     = 18
+	maxDeflateRatio = 1032
+)
+
+var (
+	errGzipSpace     = errors.New("libdeflate: gzip decompress failed: output buffer too small")
+	errNegativeLimit = errors.New("libdeflate: negative maxOutLen")
+)
+
+func maxDecodedSize(src []byte, maxOutLen int) int {
+	if len(src) < maxOutLen/maxDeflateRatio {
+		return maxDeflateRatio * len(src)
+	}
+	return maxOutLen
+}
+
 // GzipCompress compresses src and returns the gzip-compressed bytes.
 func GzipCompress(src []byte, level int) ([]byte, error) {
 	c, err := getCompressor(level)
@@ -252,13 +273,27 @@ func GzipCompress(src []byte, level int) ([]byte, error) {
 // GzipDecompress decompresses a gzip stream, assuming the uncompressed size
 // is at most maxOutLen bytes.
 func GzipDecompress(src []byte, maxOutLen int) ([]byte, error) {
+	if maxOutLen < 0 {
+		return nil, errNegativeLimit
+	}
 	d, err := getDecompressor()
 	if err != nil {
 		return nil, err
 	}
 	defer putDecompressor(d)
-	dst := make([]byte, maxOutLen)
+	limit := maxDecodedSize(src, maxOutLen)
+	size := limit
+	if len(src) >= gzipMinSize {
+		if trailer := binary.LittleEndian.Uint32(src[len(src)-4:]); int64(trailer) <= int64(limit/2) {
+			size = int(trailer)
+		}
+	}
+	dst := make([]byte, size)
 	n, err := d.DecompressGzip(dst, src)
+	if errors.Is(err, errGzipSpace) && size < limit {
+		dst = make([]byte, limit)
+		n, err = d.DecompressGzip(dst, src)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -282,12 +317,15 @@ func ZlibCompress(src []byte, level int) ([]byte, error) {
 
 // ZlibDecompress decompresses a zlib stream.
 func ZlibDecompress(src []byte, maxOutLen int) ([]byte, error) {
+	if maxOutLen < 0 {
+		return nil, errNegativeLimit
+	}
 	d, err := getDecompressor()
 	if err != nil {
 		return nil, err
 	}
 	defer putDecompressor(d)
-	dst := make([]byte, maxOutLen)
+	dst := make([]byte, maxDecodedSize(src, maxOutLen))
 	n, err := d.DecompressZlib(dst, src)
 	if err != nil {
 		return nil, err
