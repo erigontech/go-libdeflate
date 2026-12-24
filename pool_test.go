@@ -141,7 +141,7 @@ func TestOneShotDecompressAllocatesDecodedSize(t *testing.T) {
 		maxCap     int
 	}{
 		{"gzip", GzipCompress, GzipDecompress, len(testData)},
-		{"zlib", ZlibCompress, ZlibDecompress, 1032 * 256},
+		{"zlib", ZlibCompress, ZlibDecompress, maxDeflateRatio * 256},
 	} {
 		compressed, err := tc.compress(testData, DefaultCompression)
 		if err != nil {
