@@ -133,3 +133,46 @@ func TestZeroLengthDst(t *testing.T) {
 		})
 	}
 }
+
+func TestBufferInsideStructWithPointers(t *testing.T) {
+	c, err := NewCompressor(DefaultCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	d, err := NewDecompressor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	type record struct {
+		next *record
+		buf  [512]byte
+	}
+	for _, tc := range []struct {
+		name       string
+		compress   func(dst, src []byte) (int, error)
+		decompress func(dst, src []byte) (int, error)
+	}{
+		{"gzip", c.CompressGzip, d.DecompressGzip},
+		{"zlib", c.CompressZlib, d.DecompressZlib},
+		{"deflate", c.CompressDeflate, d.DecompressDeflate},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plain, compressed, out := &record{next: &record{}}, &record{next: &record{}}, &record{next: &record{}}
+			copy(plain.buf[:], testData)
+			n, err := tc.compress(compressed.buf[:], plain.buf[:len(testData)])
+			if err != nil {
+				t.Fatal(err)
+			}
+			n, err = tc.decompress(out.buf[:], compressed.buf[:n])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(out.buf[:n], testData) {
+				t.Fatal("round-trip mismatch")
+			}
+		})
+	}
+}
