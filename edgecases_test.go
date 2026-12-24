@@ -246,26 +246,34 @@ func TestUseAfterClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dst := make([]byte, c.GzipCompressBound(len(testData)))
-	n, err := c.CompressGzip(dst, testData)
-	if err != nil {
-		t.Fatal(err)
+	compressed := func(compress func(dst, src []byte) (int, error)) []byte {
+		dst := make([]byte, 1024)
+		n, err := compress(dst, testData)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dst[:n]
 	}
+	gzipped, zlibbed, deflated := compressed(c.CompressGzip), compressed(c.CompressZlib), compressed(c.CompressDeflate)
 	c.Close()
 	c.Close()
 	d.Close()
 	d.Close()
 
-	for name, call := range map[string]func(dst, src []byte) (int, error){
-		"CompressGzip":      c.CompressGzip,
-		"CompressZlib":      c.CompressZlib,
-		"CompressDeflate":   c.CompressDeflate,
-		"DecompressGzip":    d.DecompressGzip,
-		"DecompressZlib":    d.DecompressZlib,
-		"DecompressDeflate": d.DecompressDeflate,
+	for _, tc := range []struct {
+		name string
+		call func(dst, src []byte) (int, error)
+		src  []byte
+	}{
+		{"CompressGzip", c.CompressGzip, testData},
+		{"CompressZlib", c.CompressZlib, testData},
+		{"CompressDeflate", c.CompressDeflate, testData},
+		{"DecompressGzip", d.DecompressGzip, gzipped},
+		{"DecompressZlib", d.DecompressZlib, zlibbed},
+		{"DecompressDeflate", d.DecompressDeflate, deflated},
 	} {
-		if _, err := call(make([]byte, 1024), dst[:n]); err == nil {
-			t.Errorf("%s on a closed context: want an error", name)
+		if _, err := tc.call(make([]byte, 1024), tc.src); err != errClosed {
+			t.Errorf("%s: got error %v, want %v", tc.name, err, errClosed)
 		}
 	}
 }
