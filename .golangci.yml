@@ -1,0 +1,17 @@
+# golangci-lint configuration (v2 schema).
+version: "2"
+
+linters:
+  # "standard" enables errcheck, govet, ineffassign, staticcheck and unused.
+  default: standard
+  enable:
+    - misspell
+    - unconvert
+    - revive
+    - bodyclose
+    - nilerr
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
