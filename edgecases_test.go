@@ -183,14 +183,17 @@ func TestDecompressEmptySrc(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	for name, decompress := range map[string]func(dst, src []byte) (int, error){
-		"gzip":    d.DecompressGzip,
-		"zlib":    d.DecompressZlib,
-		"deflate": d.DecompressDeflate,
+	for _, tc := range []struct {
+		name       string
+		decompress func(dst, src []byte) (int, error)
+	}{
+		{"gzip", d.DecompressGzip},
+		{"zlib", d.DecompressZlib},
+		{"deflate", d.DecompressDeflate},
 	} {
 		for _, dst := range [][]byte{nil, make([]byte, 100)} {
-			if n, err := decompress(dst, nil); err == nil {
-				t.Errorf("%s into %d bytes: got (%d, nil), want an error", name, len(dst), n)
+			if n, err := tc.decompress(dst, nil); err == nil {
+				t.Errorf("%s into %d bytes: got (%d, nil), want an error", tc.name, len(dst), n)
 			}
 		}
 	}
