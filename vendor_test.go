@@ -26,6 +26,7 @@ func TestVendorKeepsCSources(t *testing.T) {
 	}
 	cmd := exec.Command("go", "mod", "vendor")
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go mod vendor: %v\n%s", err, out)
 	}
