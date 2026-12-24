@@ -1,6 +1,6 @@
 # go-libdeflate
 
-Go bindings for [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) v1.25.
+Go bindings for [ebiggers/libdeflate](https://github.com/ebiggers/libdeflate) v1.27.
 
 **No system `libdeflate.so` required.** The C sources are bundled in this module and compiled via CGo at `go build` time — same pattern used by [`erigontech/secp256k1`](https://github.com/erigontech/secp256k1) and [`erigontech/mdbx-go`](https://github.com/erigontech/mdbx-go).
 
@@ -82,7 +82,7 @@ go-libdeflate/
 ├── libdeflate.go          # CGo bindings + Go API
 ├── libdeflate_test.go     # Tests and benchmarks
 ├── libdeflate_*.c         # CGo bridge files (one per translation unit)
-└── libdeflate/            # C sources from ebiggers/libdeflate v1.25
+└── libdeflate/            # C sources from ebiggers/libdeflate v1.27
     ├── libdeflate.h
     ├── common_defs.h
     └── lib/
@@ -95,4 +95,4 @@ go-libdeflate/
 
 ## License
 
-The Go bindings are MIT licensed. The bundled libdeflate C library is MIT licensed by Eric Biggers — see [`libdeflate/LICENSE`](libdeflate/LICENSE) or the [upstream repository](https://github.com/ebiggers/libdeflate).
+The Go bindings are MIT licensed. The bundled libdeflate C library is MIT licensed by Eric Biggers — see [`libdeflate/COPYING`](libdeflate/COPYING) or the [upstream repository](https://github.com/ebiggers/libdeflate).
