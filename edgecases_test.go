@@ -183,16 +183,109 @@ func TestDecompressEmptySrc(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	for name, decompress := range map[string]func(dst, src []byte) (int, error){
-		"gzip":    d.DecompressGzip,
-		"zlib":    d.DecompressZlib,
-		"deflate": d.DecompressDeflate,
+	for _, tc := range []struct {
+		name       string
+		decompress func(dst, src []byte) (int, error)
+	}{
+		{"gzip", d.DecompressGzip},
+		{"zlib", d.DecompressZlib},
+		{"deflate", d.DecompressDeflate},
 	} {
 		for _, dst := range [][]byte{nil, make([]byte, 100)} {
-			if n, err := decompress(dst, nil); err == nil {
-				t.Errorf("%s into %d bytes: got (%d, nil), want an error", name, len(dst), n)
+			if n, err := tc.decompress(dst, nil); err == nil {
+				t.Errorf("%s into %d bytes: got (%d, nil), want an error", tc.name, len(dst), n)
 			}
 		}
+	}
+}
+
+func TestDecompressTrailingBytes(t *testing.T) {
+	c, err := NewCompressor(DefaultCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	d, err := NewDecompressor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	src := []byte("hello")
+	for _, tc := range []struct {
+		name       string
+		bound      func(int) int
+		compress   func(dst, src []byte) (int, error)
+		decompress func(dst, src []byte) (int, error)
+	}{
+		{"gzip", c.GzipCompressBound, c.CompressGzip, d.DecompressGzip},
+		{"zlib", c.ZlibCompressBound, c.CompressZlib, d.DecompressZlib},
+		{"deflate", c.DeflateCompressBound, c.CompressDeflate, d.DecompressDeflate},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := make([]byte, tc.bound(len(src)))
+			n, err := tc.compress(stream, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tail := range []string{"\x00", "garbage", "\x1f\x8b"} {
+				got, err := tc.decompress(make([]byte, 64), append(stream[:n:n], tail...))
+				if err == nil {
+					t.Errorf("tail %q: got (%d, nil), want an error", tail, got)
+				}
+			}
+		})
+	}
+
+	t.Run("ZlibDecompress", func(t *testing.T) {
+		compressed, err := ZlibCompress(src, DefaultCompression)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := ZlibDecompress(append(compressed, "garbage"...), 64); err == nil {
+			t.Errorf("got (%q, nil), want an error", out)
+		}
+	})
+}
+
+func TestDecompressNoAllocs(t *testing.T) {
+	c, err := NewCompressor(DefaultCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	d, err := NewDecompressor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	for _, tc := range []struct {
+		name       string
+		bound      func(int) int
+		compress   func(dst, src []byte) (int, error)
+		decompress func(dst, src []byte) (int, error)
+	}{
+		{"gzip", c.GzipCompressBound, c.CompressGzip, d.DecompressGzip},
+		{"zlib", c.ZlibCompressBound, c.CompressZlib, d.DecompressZlib},
+		{"deflate", c.DeflateCompressBound, c.CompressDeflate, d.DecompressDeflate},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			compressed := make([]byte, tc.bound(len(testData)))
+			n, err := tc.compress(compressed, testData)
+			if err != nil {
+				t.Fatal(err)
+			}
+			compressed = compressed[:n]
+			out := make([]byte, len(testData))
+			allocs := testing.AllocsPerRun(100, func() { n, err = tc.decompress(out, compressed) })
+			if err != nil || !bytes.Equal(out[:n], testData) {
+				t.Fatalf("got (%d, %v), want %d bytes", n, err, len(testData))
+			}
+			if allocs != 0 {
+				t.Errorf("%v allocations per call, want 0", allocs)
+			}
+		})
 	}
 }
 
