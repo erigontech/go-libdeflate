@@ -194,12 +194,15 @@ func TestGzipDecompressSmallLastMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := GzipDecompress(append(big, small...), 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := append(bytes.Repeat(testData, 100), 'x'); !bytes.Equal(out, want) {
-		t.Fatalf("got %d bytes, want the %d bytes of both members", len(out), len(want))
+	src, want := append(big, small...), append(bytes.Repeat(testData, 100), 'x')
+	for _, maxOutLen := range []int{1 << 20, math.MaxInt} {
+		out, err := GzipDecompress(src, maxOutLen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(out, want) {
+			t.Fatalf("got %d bytes, want the %d bytes of both members", len(out), len(want))
+		}
 	}
 }
 
