@@ -131,3 +131,72 @@ func BenchmarkGzipCompressOneShotParallel(b *testing.B) {
 		}
 	})
 }
+
+func TestOneShotDecompressAllocatesDecodedSize(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		compress   func(src []byte, level int) ([]byte, error)
+		decompress func(src []byte, maxOutLen int) ([]byte, error)
+		maxCap     int
+	}{
+		{"gzip", GzipCompress, GzipDecompress, len(testData)},
+		{"zlib", ZlibCompress, ZlibDecompress, 1032 * 256},
+	} {
+		compressed, err := tc.compress(testData, DefaultCompression)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := tc.decompress(compressed, 64<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(out, testData) {
+			t.Fatalf("%s: round-trip mismatch", tc.name)
+		}
+		if cap(out) > tc.maxCap {
+			t.Errorf("%s: %d bytes decoded into a buffer of %d, want at most %d", tc.name, len(out), cap(out), tc.maxCap)
+		}
+	}
+}
+
+func TestOneShotDecompressMaxRatio(t *testing.T) {
+	zeros := make([]byte, 1<<20)
+	for _, tc := range []struct {
+		name       string
+		compress   func(src []byte, level int) ([]byte, error)
+		decompress func(src []byte, maxOutLen int) ([]byte, error)
+	}{
+		{"gzip", GzipCompress, GzipDecompress},
+		{"zlib", ZlibCompress, ZlibDecompress},
+	} {
+		compressed, err := tc.compress(zeros, MaxCompression)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := tc.decompress(compressed, 2*len(zeros))
+		if err != nil || !bytes.Equal(out, zeros) {
+			t.Errorf("%s: %d bytes from %d, error %v, want %d bytes", tc.name, len(out), len(compressed), err, len(zeros))
+		}
+		if _, err := tc.decompress(compressed, len(zeros)-1); err == nil {
+			t.Errorf("%s: want an error when maxOutLen is one byte short", tc.name)
+		}
+	}
+}
+
+func TestGzipDecompressSmallLastMember(t *testing.T) {
+	big, err := GzipCompress(bytes.Repeat(testData, 100), DefaultCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	small, err := GzipCompress([]byte("x"), DefaultCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := GzipDecompress(append(big, small...), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := bytes.Repeat(testData, 100); !bytes.HasPrefix(out, want) {
+		t.Fatalf("got %d bytes, want the %d bytes of the first member", len(out), len(want))
+	}
+}
