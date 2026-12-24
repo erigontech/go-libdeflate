@@ -50,9 +50,9 @@ n, err = d.DecompressGzip(out, compressed)
 
 ## Supported formats
 
-- **Gzip** — `CompressGzip` / `DecompressGzip`
-- **Zlib** — `CompressZlib` / `DecompressZlib`
-- **Deflate (raw)** — `CompressDeflate` / `DecompressDeflate`
+- **Gzip** — `CompressGzip` / `DecompressGzip` (decodes all members of the stream; other trailing bytes are an error)
+- **Zlib** — `CompressZlib` / `DecompressZlib` (bytes after the stream are an error)
+- **Deflate (raw)** — `CompressDeflate` / `DecompressDeflate` (bytes after the stream are an error)
 
 ## Benchmarks
 
