@@ -76,13 +76,11 @@ func (d *Decompressor) Close() {
 
 var emptyBuf [1]byte
 
-// bytePtr returns a pointer to the first byte of b. For an empty b the pointer is
-// still valid, because C does not allow memcpy with NULL even for zero bytes.
-func bytePtr(b []byte) unsafe.Pointer {
+func nonEmpty(b []byte) []byte {
 	if len(b) == 0 {
-		return unsafe.Pointer(&emptyBuf[0])
+		return emptyBuf[:]
 	}
-	return unsafe.Pointer(&b[0])
+	return b
 }
 
 // --- Deflate (raw) ---
@@ -99,7 +97,7 @@ func (c *Compressor) CompressDeflate(dst, src []byte) (int, error) {
 	}
 	n := C.libdeflate_deflate_compress(
 		c.c,
-		bytePtr(src), C.size_t(len(src)),
+		unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
 		unsafe.Pointer(&dst[0]), C.size_t(len(dst)),
 	)
 	if n == 0 {
@@ -124,7 +122,7 @@ func (d *Decompressor) DecompressDeflate(dst []byte, src []byte) (int, error) {
 	result := C.libdeflate_deflate_decompress(
 		d.d,
 		unsafe.Pointer(&src[0]), C.size_t(len(src)),
-		bytePtr(dst), C.size_t(len(dst)),
+		unsafe.Pointer(&nonEmpty(dst)[0]), C.size_t(len(dst)),
 		&actualOut,
 	)
 	if result != C.LIBDEFLATE_SUCCESS {
@@ -145,7 +143,7 @@ func (c *Compressor) CompressGzip(dst, src []byte) (int, error) {
 	}
 	n := C.libdeflate_gzip_compress(
 		c.c,
-		bytePtr(src), C.size_t(len(src)),
+		unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
 		unsafe.Pointer(&dst[0]), C.size_t(len(dst)),
 	)
 	if n == 0 {
@@ -169,7 +167,7 @@ func (d *Decompressor) DecompressGzip(dst []byte, src []byte) (int, error) {
 	result := C.libdeflate_gzip_decompress(
 		d.d,
 		unsafe.Pointer(&src[0]), C.size_t(len(src)),
-		bytePtr(dst), C.size_t(len(dst)),
+		unsafe.Pointer(&nonEmpty(dst)[0]), C.size_t(len(dst)),
 		&actualOut,
 	)
 	if result != C.LIBDEFLATE_SUCCESS {
@@ -190,7 +188,7 @@ func (c *Compressor) CompressZlib(dst, src []byte) (int, error) {
 	}
 	n := C.libdeflate_zlib_compress(
 		c.c,
-		bytePtr(src), C.size_t(len(src)),
+		unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
 		unsafe.Pointer(&dst[0]), C.size_t(len(dst)),
 	)
 	if n == 0 {
@@ -214,7 +212,7 @@ func (d *Decompressor) DecompressZlib(dst []byte, src []byte) (int, error) {
 	result := C.libdeflate_zlib_decompress(
 		d.d,
 		unsafe.Pointer(&src[0]), C.size_t(len(src)),
-		bytePtr(dst), C.size_t(len(dst)),
+		unsafe.Pointer(&nonEmpty(dst)[0]), C.size_t(len(dst)),
 		&actualOut,
 	)
 	if result != C.LIBDEFLATE_SUCCESS {
