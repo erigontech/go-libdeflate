@@ -196,6 +196,55 @@ func TestDecompressEmptySrc(t *testing.T) {
 	}
 }
 
+func TestDecompressTrailingBytes(t *testing.T) {
+	c, err := NewCompressor(DefaultCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	d, err := NewDecompressor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	src := []byte("hello")
+	for _, tc := range []struct {
+		name       string
+		bound      func(int) int
+		compress   func(dst, src []byte) (int, error)
+		decompress func(dst, src []byte) (int, error)
+	}{
+		{"gzip", c.GzipCompressBound, c.CompressGzip, d.DecompressGzip},
+		{"zlib", c.ZlibCompressBound, c.CompressZlib, d.DecompressZlib},
+		{"deflate", c.DeflateCompressBound, c.CompressDeflate, d.DecompressDeflate},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := make([]byte, tc.bound(len(src)))
+			n, err := tc.compress(stream, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tail := range []string{"\x00", "garbage", "\x1f\x8b"} {
+				got, err := tc.decompress(make([]byte, 64), append(stream[:n:n], tail...))
+				if err == nil {
+					t.Errorf("tail %q: got (%d, nil), want an error", tail, got)
+				}
+			}
+		})
+	}
+
+	t.Run("ZlibDecompress", func(t *testing.T) {
+		compressed, err := ZlibCompress(src, DefaultCompression)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := ZlibDecompress(append(compressed, "garbage"...), 64); err == nil {
+			t.Errorf("got (%q, nil), want an error", out)
+		}
+	})
+}
+
 func TestGzipDecompressMembers(t *testing.T) {
 	member := func(s string) string {
 		out, err := GzipCompress([]byte(s), DefaultCompression)

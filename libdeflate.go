@@ -130,15 +130,18 @@ func (c *Compressor) DeflateCompressBound(srcLen int) int {
 // DecompressDeflate decompresses a raw DEFLATE stream.
 // Returns actual bytes written.
 func (d *Decompressor) DecompressDeflate(dst []byte, src []byte) (int, error) {
-	var actualOut C.size_t
-	result := C.libdeflate_deflate_decompress(
+	var actualIn, actualOut C.size_t
+	result := C.libdeflate_deflate_decompress_ex(
 		d.d,
 		unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
 		unsafe.Pointer(&nonEmpty(dst)[0]), C.size_t(len(dst)),
-		&actualOut,
+		&actualIn, &actualOut,
 	)
 	if result != C.LIBDEFLATE_SUCCESS {
 		return 0, fmt.Errorf("libdeflate: deflate decompress failed: %d", int(result))
+	}
+	if int(actualIn) != len(src) {
+		return 0, errors.New("libdeflate: deflate decompress failed: trailing bytes after the stream")
 	}
 	return int(actualOut), nil
 }
@@ -223,15 +226,18 @@ func (c *Compressor) ZlibCompressBound(srcLen int) int {
 // DecompressZlib decompresses a zlib stream.
 // Returns actual bytes written.
 func (d *Decompressor) DecompressZlib(dst []byte, src []byte) (int, error) {
-	var actualOut C.size_t
-	result := C.libdeflate_zlib_decompress(
+	var actualIn, actualOut C.size_t
+	result := C.libdeflate_zlib_decompress_ex(
 		d.d,
 		unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
 		unsafe.Pointer(&nonEmpty(dst)[0]), C.size_t(len(dst)),
-		&actualOut,
+		&actualIn, &actualOut,
 	)
 	if result != C.LIBDEFLATE_SUCCESS {
 		return 0, fmt.Errorf("libdeflate: zlib decompress failed: %d", int(result))
+	}
+	if int(actualIn) != len(src) {
+		return 0, errors.New("libdeflate: zlib decompress failed: trailing bytes after the stream")
 	}
 	return int(actualOut), nil
 }
