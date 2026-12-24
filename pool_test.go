@@ -2,6 +2,7 @@ package libdeflate
 
 import (
 	"bytes"
+	"math"
 	"runtime"
 	"sync"
 	"testing"
@@ -198,5 +199,30 @@ func TestGzipDecompressSmallLastMember(t *testing.T) {
 	}
 	if want := bytes.Repeat(testData, 100); !bytes.HasPrefix(out, want) {
 		t.Fatalf("got %d bytes, want the %d bytes of the first member", len(out), len(want))
+	}
+}
+
+func TestOneShotDecompressExtremeLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		compress   func(src []byte, level int) ([]byte, error)
+		decompress func(src []byte, maxOutLen int) ([]byte, error)
+	}{
+		{"gzip", GzipCompress, GzipDecompress},
+		{"zlib", ZlibCompress, ZlibDecompress},
+	} {
+		compressed, err := tc.compress(testData, DefaultCompression)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tc.decompress(compressed, -1); err == nil {
+			t.Errorf("%s: want an error for a negative maxOutLen", tc.name)
+		}
+		if out, err := tc.decompress(compressed, math.MaxInt); err != nil || !bytes.Equal(out, testData) {
+			t.Errorf("%s: %d bytes, error %v with maxOutLen MaxInt", tc.name, len(out), err)
+		}
+		if _, err := tc.decompress(make([]byte, 18), math.MaxInt); err == nil {
+			t.Errorf("%s: want an error for bad data with maxOutLen MaxInt", tc.name)
+		}
 	}
 }
