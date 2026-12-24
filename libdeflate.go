@@ -180,6 +180,9 @@ func (d *Decompressor) DecompressGzip(dst []byte, src []byte) (int, error) {
 			unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
 			unsafe.Pointer(&nonEmpty(out)[0]), C.size_t(len(out)),
 		)
+		if member.result == C.LIBDEFLATE_INSUFFICIENT_SPACE {
+			return 0, errGzipSpace
+		}
 		if member.result != C.LIBDEFLATE_SUCCESS {
 			return 0, fmt.Errorf("libdeflate: gzip decompress failed: %d", int(member.result))
 		}
@@ -240,6 +243,8 @@ const (
 	maxDeflateRatio = 1032
 )
 
+var errGzipSpace = errors.New("libdeflate: gzip decompress failed: output buffer too small")
+
 func maxDecodedSize(src []byte, maxOutLen int) int {
 	if len(src) < maxOutLen/maxDeflateRatio {
 		return maxDeflateRatio * len(src)
@@ -273,13 +278,13 @@ func GzipDecompress(src []byte, maxOutLen int) ([]byte, error) {
 	limit := maxDecodedSize(src, maxOutLen)
 	size := limit
 	if len(src) >= gzipMinSize {
-		if trailer := binary.LittleEndian.Uint32(src[len(src)-4:]); int64(trailer) < int64(limit) {
+		if trailer := binary.LittleEndian.Uint32(src[len(src)-4:]); int64(trailer) <= int64(limit/2) {
 			size = int(trailer)
 		}
 	}
 	dst := make([]byte, size)
 	n, err := d.DecompressGzip(dst, src)
-	if err != nil && size < limit {
+	if errors.Is(err, errGzipSpace) && size < limit {
 		dst = make([]byte, limit)
 		n, err = d.DecompressGzip(dst, src)
 	}

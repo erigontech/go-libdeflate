@@ -3,6 +3,7 @@ package libdeflate
 import (
 	"bytes"
 	"math"
+	"math/rand"
 	"runtime"
 	"sync"
 	"testing"
@@ -197,8 +198,8 @@ func TestGzipDecompressSmallLastMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := bytes.Repeat(testData, 100); !bytes.HasPrefix(out, want) {
-		t.Fatalf("got %d bytes, want the %d bytes of the first member", len(out), len(want))
+	if want := append(bytes.Repeat(testData, 100), 'x'); !bytes.Equal(out, want) {
+		t.Fatalf("got %d bytes, want the %d bytes of both members", len(out), len(want))
 	}
 }
 
@@ -223,6 +224,42 @@ func TestOneShotDecompressExtremeLimits(t *testing.T) {
 		}
 		if _, err := tc.decompress(make([]byte, 18), math.MaxInt); err == nil {
 			t.Errorf("%s: want an error for bad data with maxOutLen MaxInt", tc.name)
+		}
+	}
+}
+
+func TestGzipDecompressAllocationBound(t *testing.T) {
+	member := func(src []byte) []byte {
+		out, err := GzipCompress(src, DefaultCompression)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	const limit = 1 << 20
+	random := make([]byte, limit-1)
+	rand.New(rand.NewSource(1)).Read(random)
+	badChecksum := member(random[:limit/4])
+	badChecksum[len(badChecksum)-8] ^= 1
+
+	for _, tc := range []struct {
+		name    string
+		src     []byte
+		wantErr bool
+		max     uint64
+	}{
+		{"bad checksum", badChecksum, true, limit / 2},
+		{"last member almost fills the limit", append(member([]byte("x")), member(random)...), false, limit * 5 / 4},
+	} {
+		if _, err := GzipDecompress(tc.src, limit); (err != nil) != tc.wantErr {
+			t.Errorf("%s: got error %v, want an error: %v", tc.name, err, tc.wantErr)
+		}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		GzipDecompress(tc.src, limit) //nolint:errcheck
+		runtime.ReadMemStats(&after)
+		if got := after.TotalAlloc - before.TotalAlloc; got > tc.max {
+			t.Errorf("%s: allocated %d bytes, want at most %d", tc.name, got, tc.max)
 		}
 	}
 }
