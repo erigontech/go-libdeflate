@@ -1,3 +1,3 @@
-//go:build dummy
+//go:build libdeflate_vendor
 
 package arm
