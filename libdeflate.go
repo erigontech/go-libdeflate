@@ -11,6 +11,21 @@ package libdeflate
 
 #include "libdeflate/libdeflate.h"
 #include <stdlib.h>
+
+typedef struct {
+	enum libdeflate_result result;
+	size_t in, out;
+} gzip_member;
+
+static inline gzip_member
+gzip_decompress_member(struct libdeflate_decompressor *d,
+		       const void *in, size_t in_len, void *out, size_t out_len)
+{
+	gzip_member m = { 0 };
+
+	m.result = libdeflate_gzip_decompress_ex(d, in, in_len, out, out_len, &m.in, &m.out);
+	return m;
+}
 */
 import "C"
 
@@ -112,16 +127,12 @@ func (c *Compressor) DeflateCompressBound(srcLen int) int {
 }
 
 // DecompressDeflate decompresses a raw DEFLATE stream.
-// outLen must be the exact uncompressed size.
 // Returns actual bytes written.
 func (d *Decompressor) DecompressDeflate(dst []byte, src []byte) (int, error) {
-	if len(src) == 0 {
-		return 0, nil
-	}
 	var actualOut C.size_t
 	result := C.libdeflate_deflate_decompress(
 		d.d,
-		unsafe.Pointer(&src[0]), C.size_t(len(src)),
+		unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
 		unsafe.Pointer(&nonEmpty(dst)[0]), C.size_t(len(dst)),
 		&actualOut,
 	)
@@ -160,20 +171,23 @@ func (c *Compressor) GzipCompressBound(srcLen int) int {
 // DecompressGzip decompresses a gzip stream.
 // Returns actual bytes written.
 func (d *Decompressor) DecompressGzip(dst []byte, src []byte) (int, error) {
-	if len(src) == 0 {
-		return 0, nil
+	written := 0
+	for {
+		out := dst[written:]
+		member := C.gzip_decompress_member(
+			d.d,
+			unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
+			unsafe.Pointer(&nonEmpty(out)[0]), C.size_t(len(out)),
+		)
+		if member.result != C.LIBDEFLATE_SUCCESS {
+			return 0, fmt.Errorf("libdeflate: gzip decompress failed: %d", int(member.result))
+		}
+		written += int(member.out)
+		src = src[member.in:]
+		if len(src) == 0 {
+			return written, nil
+		}
 	}
-	var actualOut C.size_t
-	result := C.libdeflate_gzip_decompress(
-		d.d,
-		unsafe.Pointer(&src[0]), C.size_t(len(src)),
-		unsafe.Pointer(&nonEmpty(dst)[0]), C.size_t(len(dst)),
-		&actualOut,
-	)
-	if result != C.LIBDEFLATE_SUCCESS {
-		return 0, fmt.Errorf("libdeflate: gzip decompress failed: %d", int(result))
-	}
-	return int(actualOut), nil
 }
 
 // --- Zlib ---
@@ -205,13 +219,10 @@ func (c *Compressor) ZlibCompressBound(srcLen int) int {
 // DecompressZlib decompresses a zlib stream.
 // Returns actual bytes written.
 func (d *Decompressor) DecompressZlib(dst []byte, src []byte) (int, error) {
-	if len(src) == 0 {
-		return 0, nil
-	}
 	var actualOut C.size_t
 	result := C.libdeflate_zlib_decompress(
 		d.d,
-		unsafe.Pointer(&src[0]), C.size_t(len(src)),
+		unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
 		unsafe.Pointer(&nonEmpty(dst)[0]), C.size_t(len(dst)),
 		&actualOut,
 	)

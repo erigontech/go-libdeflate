@@ -176,3 +176,63 @@ func TestBufferInsideStructWithPointers(t *testing.T) {
 		})
 	}
 }
+
+func TestDecompressEmptySrc(t *testing.T) {
+	d, err := NewDecompressor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	for name, decompress := range map[string]func(dst, src []byte) (int, error){
+		"gzip":    d.DecompressGzip,
+		"zlib":    d.DecompressZlib,
+		"deflate": d.DecompressDeflate,
+	} {
+		for _, dst := range [][]byte{nil, make([]byte, 100)} {
+			if n, err := decompress(dst, nil); err == nil {
+				t.Errorf("%s into %d bytes: got (%d, nil), want an error", name, len(dst), n)
+			}
+		}
+	}
+}
+
+func TestGzipDecompressMembers(t *testing.T) {
+	member := func(s string) string {
+		out, err := GzipCompress([]byte(s), DefaultCompression)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	first, second, empty := member("first "), member("second"), member("")
+	for _, tc := range []struct {
+		name, src string
+	}{
+		{"one", first},
+		{"two", first + second},
+		{"empty between", first + empty + second},
+		{"empty last", first + empty},
+		{"garbage after", first + "garbage after the member"},
+		{"zeros after", first + string(make([]byte, 32))},
+		{"cut second", first + second[:len(second)-1]},
+		{"cut header", first + second[:1]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var want []byte
+			r, wantErr := gzip.NewReader(bytes.NewReader([]byte(tc.src)))
+			if wantErr == nil {
+				want, wantErr = io.ReadAll(r)
+			}
+			got, err := GzipDecompress([]byte(tc.src), len("first second"))
+			if (err != nil) != (wantErr != nil) {
+				t.Fatalf("got (%q, %v), compress/gzip gives (%q, %v)", got, err, want, wantErr)
+			}
+			if err == nil && !bytes.Equal(got, want) {
+				t.Fatalf("got %q, compress/gzip gives %q", got, want)
+			}
+		})
+	}
+	if out, err := GzipDecompress([]byte(first+second), len("first secon")); err == nil {
+		t.Errorf("short dst: got (%q, nil), want an error", out)
+	}
+}
