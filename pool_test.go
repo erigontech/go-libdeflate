@@ -219,8 +219,14 @@ func TestOneShotDecompressExtremeLimits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := tc.decompress(compressed, -1); err == nil {
-			t.Errorf("%s: want an error for a negative maxOutLen", tc.name)
+		empty, err := tc.compress(nil, DefaultCompression)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, src := range [][]byte{compressed, empty} {
+			if _, err := tc.decompress(src, -1); err == nil {
+				t.Errorf("%s: want an error for a negative maxOutLen and %d bytes of input", tc.name, len(src))
+			}
 		}
 		if out, err := tc.decompress(compressed, math.MaxInt); err != nil || !bytes.Equal(out, testData) {
 			t.Errorf("%s: %d bytes, error %v with maxOutLen MaxInt", tc.name, len(out), err)

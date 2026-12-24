@@ -243,13 +243,16 @@ const (
 	maxDeflateRatio = 1032
 )
 
-var errGzipSpace = errors.New("libdeflate: gzip decompress failed: output buffer too small")
+var (
+	errGzipSpace     = errors.New("libdeflate: gzip decompress failed: output buffer too small")
+	errNegativeLimit = errors.New("libdeflate: negative maxOutLen")
+)
 
 func maxDecodedSize(src []byte, maxOutLen int) int {
 	if len(src) < maxOutLen/maxDeflateRatio {
 		return maxDeflateRatio * len(src)
 	}
-	return max(maxOutLen, 0)
+	return maxOutLen
 }
 
 // GzipCompress compresses src and returns the gzip-compressed bytes.
@@ -270,6 +273,9 @@ func GzipCompress(src []byte, level int) ([]byte, error) {
 // GzipDecompress decompresses a gzip stream, assuming the uncompressed size
 // is at most maxOutLen bytes.
 func GzipDecompress(src []byte, maxOutLen int) ([]byte, error) {
+	if maxOutLen < 0 {
+		return nil, errNegativeLimit
+	}
 	d, err := getDecompressor()
 	if err != nil {
 		return nil, err
@@ -311,6 +317,9 @@ func ZlibCompress(src []byte, level int) ([]byte, error) {
 
 // ZlibDecompress decompresses a zlib stream.
 func ZlibDecompress(src []byte, maxOutLen int) ([]byte, error) {
+	if maxOutLen < 0 {
+		return nil, errNegativeLimit
+	}
 	d, err := getDecompressor()
 	if err != nil {
 		return nil, err
