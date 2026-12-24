@@ -236,3 +236,36 @@ func TestGzipDecompressMembers(t *testing.T) {
 		t.Errorf("short dst: got (%q, nil), want an error", out)
 	}
 }
+
+func TestUseAfterClose(t *testing.T) {
+	c, err := NewCompressor(DefaultCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := NewDecompressor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := make([]byte, c.GzipCompressBound(len(testData)))
+	n, err := c.CompressGzip(dst, testData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	c.Close()
+	d.Close()
+	d.Close()
+
+	for name, call := range map[string]func(dst, src []byte) (int, error){
+		"CompressGzip":      c.CompressGzip,
+		"CompressZlib":      c.CompressZlib,
+		"CompressDeflate":   c.CompressDeflate,
+		"DecompressGzip":    d.DecompressGzip,
+		"DecompressZlib":    d.DecompressZlib,
+		"DecompressDeflate": d.DecompressDeflate,
+	} {
+		if _, err := call(make([]byte, 1024), dst[:n]); err == nil {
+			t.Errorf("%s on a closed context: want an error", name)
+		}
+	}
+}
