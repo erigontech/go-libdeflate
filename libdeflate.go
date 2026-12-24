@@ -8,6 +8,7 @@ package libdeflate
 /*
 #cgo CFLAGS: -I./libdeflate
 #cgo CFLAGS: -I./libdeflate/lib
+#cgo CFLAGS: -std=gnu11
 
 #include "libdeflate/libdeflate.h"
 #include <stdlib.h>
