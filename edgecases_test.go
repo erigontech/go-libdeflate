@@ -288,3 +288,44 @@ func TestGzipDecompressMembers(t *testing.T) {
 		t.Errorf("short dst: got (%q, nil), want an error", out)
 	}
 }
+
+func TestUseAfterClose(t *testing.T) {
+	c, err := NewCompressor(DefaultCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := NewDecompressor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	compressed := func(compress func(dst, src []byte) (int, error)) []byte {
+		dst := make([]byte, 1024)
+		n, err := compress(dst, testData)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dst[:n]
+	}
+	gzipped, zlibbed, deflated := compressed(c.CompressGzip), compressed(c.CompressZlib), compressed(c.CompressDeflate)
+	c.Close()
+	c.Close()
+	d.Close()
+	d.Close()
+
+	for _, tc := range []struct {
+		name string
+		call func(dst, src []byte) (int, error)
+		src  []byte
+	}{
+		{"CompressGzip", c.CompressGzip, testData},
+		{"CompressZlib", c.CompressZlib, testData},
+		{"CompressDeflate", c.CompressDeflate, testData},
+		{"DecompressGzip", d.DecompressGzip, gzipped},
+		{"DecompressZlib", d.DecompressZlib, zlibbed},
+		{"DecompressDeflate", d.DecompressDeflate, deflated},
+	} {
+		if _, err := tc.call(make([]byte, 1024), tc.src); err != errClosed {
+			t.Errorf("%s: got error %v, want %v", tc.name, err, errClosed)
+		}
+	}
+}

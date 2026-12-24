@@ -96,7 +96,10 @@ func (d *Decompressor) Close() {
 	}
 }
 
-var emptyBuf [1]byte
+var (
+	emptyBuf  [1]byte
+	errClosed = errors.New("libdeflate: context is closed")
+)
 
 func nonEmpty(b []byte) []byte {
 	if len(b) == 0 {
@@ -114,6 +117,9 @@ func nonEmpty(b []byte) []byte {
 // An empty src is compressed to a valid (non-empty) empty DEFLATE stream, not
 // to zero bytes — zero bytes is not a decodable DEFLATE stream.
 func (c *Compressor) CompressDeflate(dst, src []byte) (int, error) {
+	if c.c == nil {
+		return 0, errClosed
+	}
 	if len(dst) == 0 {
 		return 0, errors.New("libdeflate: deflate compress failed: output buffer too small")
 	}
@@ -136,6 +142,9 @@ func (c *Compressor) DeflateCompressBound(srcLen int) int {
 // DecompressDeflate decompresses a raw DEFLATE stream.
 // Returns actual bytes written.
 func (d *Decompressor) DecompressDeflate(dst []byte, src []byte) (int, error) {
+	if d.d == nil {
+		return 0, errClosed
+	}
 	r := C.decompress_deflate(
 		d.d,
 		unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),
@@ -157,6 +166,9 @@ func (d *Decompressor) DecompressDeflate(dst []byte, src []byte) (int, error) {
 // An empty src is compressed to a valid (non-empty) gzip stream, not to zero
 // bytes — a standard gzip decoder rejects zero bytes as truncated input.
 func (c *Compressor) CompressGzip(dst, src []byte) (int, error) {
+	if c.c == nil {
+		return 0, errClosed
+	}
 	if len(dst) == 0 {
 		return 0, errors.New("libdeflate: gzip compress failed: output buffer too small")
 	}
@@ -179,6 +191,9 @@ func (c *Compressor) GzipCompressBound(srcLen int) int {
 // DecompressGzip decompresses a gzip stream.
 // Returns actual bytes written.
 func (d *Decompressor) DecompressGzip(dst []byte, src []byte) (int, error) {
+	if d.d == nil {
+		return 0, errClosed
+	}
 	written := 0
 	for {
 		out := dst[written:]
@@ -208,6 +223,9 @@ func (d *Decompressor) DecompressGzip(dst []byte, src []byte) (int, error) {
 // An empty src is compressed to a valid (non-empty) zlib stream, not to zero
 // bytes — a standard zlib decoder rejects zero bytes as truncated input.
 func (c *Compressor) CompressZlib(dst, src []byte) (int, error) {
+	if c.c == nil {
+		return 0, errClosed
+	}
 	if len(dst) == 0 {
 		return 0, errors.New("libdeflate: zlib compress failed: output buffer too small")
 	}
@@ -230,6 +248,9 @@ func (c *Compressor) ZlibCompressBound(srcLen int) int {
 // DecompressZlib decompresses a zlib stream.
 // Returns actual bytes written.
 func (d *Decompressor) DecompressZlib(dst []byte, src []byte) (int, error) {
+	if d.d == nil {
+		return 0, errClosed
+	}
 	r := C.decompress_zlib(
 		d.d,
 		unsafe.Pointer(&nonEmpty(src)[0]), C.size_t(len(src)),

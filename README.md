@@ -27,7 +27,11 @@ decompressed, err := libdeflate.GzipDecompress(compressed, maxOutLen)
 compressed, err = libdeflate.ZlibCompress(data, libdeflate.DefaultCompression)
 decompressed, err = libdeflate.ZlibDecompress(compressed, maxOutLen)
 
-// Low-level API — reuse Compressor/Decompressor via sync.Pool for best performance
+// Low-level API: call Close when a context is no longer needed.
+// Do not keep contexts in a sync.Pool: it drops them during GC without Close,
+// and their C memory leaks. The convenience API already reuses contexts.
+// A context is not safe for concurrent use: do not call its methods or Close
+// from two goroutines at the same time.
 c, _ := libdeflate.NewCompressor(libdeflate.DefaultCompression)
 defer c.Close()
 dst := make([]byte, c.GzipCompressBound(len(src)))
